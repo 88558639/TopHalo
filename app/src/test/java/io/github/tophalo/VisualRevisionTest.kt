@@ -1,7 +1,6 @@
 package io.github.tophalo
 
 import android.graphics.*
-import android.graphics.drawable.BitmapDrawable
 import io.github.tophalo.config.IndicatorConfig
 import io.github.tophalo.model.*
 import io.github.tophalo.render.IndicatorRenderer
@@ -327,16 +326,16 @@ class VisualRevisionTest {
         save(sheet, "visual-0.1.3.png")
     }
 
-    @Test fun launcherUsesLegacyDensityArtwork() {
+    @Test fun launcherUsesAdaptiveArtwork() {
         val context = RuntimeEnvironment.getApplication()
-        // The adaptive icon was dropped in favour of legacy density mipmaps so the artwork
-        // renders 1:1 without the system's ~66% foreground scale clipping it.
-        val icon = context.getDrawable(R.mipmap.ic_launcher) as BitmapDrawable
-        assertNotNull(icon.bitmap)
+        // The launcher icon became adaptive in 2026.11.21am01, so on API 26+ it inflates
+        // as an AdaptiveIconDrawable rather than a BitmapDrawable. Verify it draws.
+        val icon = context.getDrawable(R.mipmap.ic_launcher)
+        assertNotNull(icon)
         val b = Bitmap.createBitmap(640, 320, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
         c.drawColor(Color.rgb(225, 228, 233))
-        icon.setBounds(20, 20, 300, 300)
+        icon!!.setBounds(20, 20, 300, 300)
         icon.draw(c)
         save(b, "launcher-0.1.10.png")
     }

@@ -32,7 +32,6 @@ import io.github.tophalo.model.IndicatorSim
 import io.github.tophalo.model.IndicatorState
 import io.github.tophalo.model.SimPhase
 import io.github.tophalo.model.WifiStatus
-import java.util.concurrent.Executors
 
 /**
  * One unsettled signal-strength window for a subscription. [since] is when the
@@ -73,7 +72,10 @@ class SystemStateSource(
     private val log: (Int, String, String) -> Unit
 ) {
     private val handler = Handler(Looper.getMainLooper())
-    private val executor = Executors.newSingleThreadExecutor()
+    // Telephony/subscription callbacks mutate simStates / pendingSignalLevels, which the
+    // main-thread poll (activityPoll / flushSignalLevels / buildCurrent) also reads and
+    // writes. Run the callbacks on the main thread so the maps have a single owner.
+    private val executor = java.util.concurrent.Executor { handler.post(it) }
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val wifi = context.applicationContext.getSystemService(WifiManager::class.java)
     private val telephony = context.getSystemService(TelephonyManager::class.java)

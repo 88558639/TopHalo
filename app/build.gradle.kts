@@ -10,8 +10,8 @@ android {
         applicationId = "io.github.tophalo"
         minSdk = 34
         targetSdk = 36
-        versionCode = 2026112105
-        versionName = "2026.11.21pm01"
+        versionCode = 2026112901
+        versionName = "2026.11.29pm01"
     }
     signingConfigs {
         create("tophalo") {

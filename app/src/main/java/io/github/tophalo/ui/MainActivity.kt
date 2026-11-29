@@ -368,6 +368,10 @@ class MainActivity : Activity() {
 
     /** 最近 10 次更新日志。 */
     private val CHANGELOG = """
+        2026.11.29pm01
+        更新下载完成后校验官方 sha256，不一致自动丢弃并换源重试；无校验值时只直连 GitHub
+        修复信号/SIM 状态回调与主线程轮询的竞态（电话回调统一到主线程执行）
+
         2026.11.21pm01
         本仓库正式更名为 TopHalo
         包名改为 io.github.tophalo
