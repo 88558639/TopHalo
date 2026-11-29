@@ -368,6 +368,10 @@ class MainActivity : Activity() {
 
     /** 最近 10 次更新日志。 */
     private val CHANGELOG = """
+        2026.11.29pm03
+        USB 口判定改为端口类型优先：CDP/SDP 先于 PD 标记判定，带 PD 标记的电脑口不再误显示蓝色
+        无官方 sha256 时不再禁用镜像下载，改为结构校验（必须是真的 APK）并记录未校验告警
+
         2026.11.29pm02
         修复插电脑 USB 口（CDP/SDP）充电误显示为蓝色 PD，现按标准充电显示橙色
 

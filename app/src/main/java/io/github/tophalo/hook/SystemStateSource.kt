@@ -321,9 +321,13 @@ class SystemStateSource(
      *  2. `voocchg_ing == 1`                  → SVOOC → violet
      *  3. `ppschg_ing == 4/3` (UFCS)          → UFCS → green, tiered by the contract ceiling
      *  4. `ppschg_ing == 2` (PPS)             → PPS → blue
-     *  5. `usb=[PD]`, `usb/type == USB_PD`    → PD → blue
-     *  6. `[DCP]` + `fast_charge == 1`        → SVOOC → violet
-     *  7. `[DCP]` without fast charge         → blue; nothing → orange
+     *  5. `[CDP]` / `[SDP]` (computer port)   → SLOW → orange
+     *  6. `usb=[PD]`, `usb/type == USB_PD`    → PD → blue
+     *  7. `[DCP]` + `fast_charge == 1`        → SVOOC → violet
+     *  8. `[DCP]` without fast charge         → blue; nothing → orange
+     *
+     * Rule 5 (port class) is evaluated before rule 6 (PD capability tag) for the reason
+     * in the comment inside `classifyUsbSupply`.
      *
      * The only wattage consulted is the *contract ceiling* (`ppschg_power`), and only
      * to split the two UFCS tiers — the original 120 W unit signs a 120 W contract, a
@@ -1176,15 +1180,17 @@ class SystemStateSource(
             val supply = usbSupply.uppercase()
             return when {
                 active.contains("PD_PPS") -> ChargeProtocol.PPS
+                // A computer's USB port (CDP / SDP) is a plain 5 V link — the engineering mode
+                // reads it as 标准充电, so it stays orange and must never borrow the PD blue.
+                // Port class is checked before the PD tag because a hub may report a `[CDP]`
+                // port and a `PD` capability in the same node; what matters is the port.
+                active.contains("CDP") || active.contains("SDP") -> ChargeProtocol.SLOW
                 active.contains("PD") || supply.contains("USB_PD") ||
                     supply.contains("PD_DRP") -> ChargeProtocol.PD
-                // A computer's USB port (CDP / SDP) is a plain 5 V link — the
-                // engineering mode reads it as 标准充电, so it stays orange and must
-                // never borrow the PD blue. A DCP port keeps the svocc-at-full rule.
-                active.contains("CDP") || active.contains("SDP") -> ChargeProtocol.SLOW
                 active.contains("DCP") ->
                     if (fastCharge) ChargeProtocol.SUPER_VOOC else ChargeProtocol.PD
                 else -> null
+
             }
         }
 

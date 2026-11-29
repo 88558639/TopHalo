@@ -33,6 +33,9 @@ object Updater {
      * URL; an empty entry means a direct GitHub download. These are third-party proxies and
      * may go stale — edit the list when one stops working.
      */
+    /** A real APK is far bigger than this; used as a sanity gate when no digest is available. */
+    private const val MIN_APK_BYTES = 100_000L
+
     val MIRRORS = listOf(
         "https://ghfast.top/",
         "https://gh-proxy.com/",
@@ -125,22 +128,47 @@ object Updater {
         val haveDigest = info.sha256.isNotEmpty()
         for (mirror in MIRRORS) {
             if (cancelled) return false
-            // 拿不到官方校验值时第三方镜像不可信，只走直连 GitHub（TLS 到 github.com）。
-            if (!haveDigest && mirror.isNotEmpty()) continue
             val url = if (mirror.isEmpty()) info.apkUrl else mirror + info.apkUrl
+            val source = mirror.ifEmpty { "direct" }
             Log.i(TAG, "update download try: $url")
             if (downloadSingle(url, outFile, onProgress)) {
-                if (!haveDigest) return true
+                if (!haveDigest) {
+                    // GitHub 只对较新的 asset 给出 digest。拿不到校验值时不能顺手禁掉镜像
+                    // （国内直连 github.com 常不可用），退化成结构校验并明确告警。
+                    if (looksLikeApk(outFile)) {
+                        Log.w(TAG, "downloaded from $source without a GitHub digest; integrity unverified")
+                        return true
+                    }
+                    Log.w(TAG, "discarding $source: response is not an APK (and no digest to verify)")
+                    outFile.delete()
+                    if (cancelled) return false
+                    continue
+                }
                 val actual = runCatching { sha256(outFile) }.getOrDefault("")
                 if (actual.equals(info.sha256, ignoreCase = true)) return true
                 // 镜像投递了篡改/损坏的包：丢弃后换下一个源重试。
-                Log.w(TAG, "sha256 mismatch from ${mirror.ifEmpty { "direct" }}: expected=${info.sha256} actual=$actual")
+                Log.w(TAG, "sha256 mismatch from $source: expected=${info.sha256} actual=$actual")
                 outFile.delete()
             }
             if (cancelled) return false
         }
         return false
     }
+
+    /** Cheapest possible "is this really an APK" gate, used only when no digest exists. */
+    private fun looksLikeApk(file: File): Boolean =
+        file.isFile &&
+            file.length() >= MIN_APK_BYTES &&
+            runCatching {
+                file.inputStream().use { input ->
+                    val magic = ByteArray(4)
+                    input.read(magic) == 4 &&
+                        magic[0] == 0x50.toByte() &&
+                        magic[1] == 0x4B.toByte() &&
+                        magic[2] == 0x03.toByte() &&
+                        magic[3] == 0x04.toByte()
+                }
+            }.getOrDefault(false)
 
     private fun downloadSingle(url: String, outFile: File, onProgress: (Int) -> Unit): Boolean {
         return try {

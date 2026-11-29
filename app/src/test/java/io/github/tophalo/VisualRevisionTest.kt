@@ -1,6 +1,7 @@
 package io.github.tophalo
 
 import android.graphics.*
+import android.graphics.drawable.AdaptiveIconDrawable
 import io.github.tophalo.config.IndicatorConfig
 import io.github.tophalo.model.*
 import io.github.tophalo.render.IndicatorRenderer
@@ -328,14 +329,19 @@ class VisualRevisionTest {
 
     @Test fun launcherUsesAdaptiveArtwork() {
         val context = RuntimeEnvironment.getApplication()
-        // The launcher icon became adaptive in 2026.11.21am01, so on API 26+ it inflates
-        // as an AdaptiveIconDrawable rather than a BitmapDrawable. Verify it draws.
+        // The launcher icon became adaptive in 2026.11.21am01. Asserting only "not null"
+        // let a silent revert to legacy density mipmaps pass, so check the inflated type
+        // and that the drawable actually paints inside its bounds.
         val icon = context.getDrawable(R.mipmap.ic_launcher)
         assertNotNull(icon)
+        assertTrue(
+            "expected an adaptive launcher icon, got ${icon!!::class.java.name}",
+            icon is AdaptiveIconDrawable,
+        )
         val b = Bitmap.createBitmap(640, 320, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
         c.drawColor(Color.rgb(225, 228, 233))
-        icon!!.setBounds(20, 20, 300, 300)
+        icon.setBounds(20, 20, 300, 300)
         icon.draw(c)
         save(b, "launcher-0.1.10.png")
     }
