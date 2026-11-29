@@ -1178,7 +1178,11 @@ class SystemStateSource(
                 active.contains("PD_PPS") -> ChargeProtocol.PPS
                 active.contains("PD") || supply.contains("USB_PD") ||
                     supply.contains("PD_DRP") -> ChargeProtocol.PD
-                active.contains("DCP") || active.contains("SDP") || active.contains("CDP") ->
+                // A computer's USB port (CDP / SDP) is a plain 5 V link — the
+                // engineering mode reads it as 标准充电, so it stays orange and must
+                // never borrow the PD blue. A DCP port keeps the svocc-at-full rule.
+                active.contains("CDP") || active.contains("SDP") -> ChargeProtocol.SLOW
+                active.contains("DCP") ->
                     if (fastCharge) ChargeProtocol.SUPER_VOOC else ChargeProtocol.PD
                 else -> null
             }

@@ -274,6 +274,18 @@ class ChargeProtocolTest {
         )
     }
 
+    /** A computer's USB port (CDP/SDP) is plain 5 V charging — orange, not PD blue. */
+    @Test fun computerUsbPortIsOrange() {
+        assertEquals(
+            ChargeProtocol.SLOW,
+            SystemStateSource.classifyUsbSupply("CDP", "USB_CDP", fastCharge = false)
+        )
+        assertEquals(
+            ChargeProtocol.SLOW,
+            SystemStateSource.classifyUsbSupply("SDP", "USB_SDP", fastCharge = false)
+        )
+    }
+
     /**
      * A UFCS charger briefly looks like PD while the handshake runs. The settle window
      * must restart on that transition so the intermediate blue is never committed.
