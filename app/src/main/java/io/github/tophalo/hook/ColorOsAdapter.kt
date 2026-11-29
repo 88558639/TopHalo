@@ -79,7 +79,9 @@ class ColorOsAdapter(
     private var pendingProbeToken: String? = null
     private var lastFingerprint: List<Any> = emptyList()
     private var lastConfigSource = "none"
-    private var providerRetries = 0
+    private var providerAttempts = 0
+    private var providerEverReached = false
+    private var diagnosticsUnreachable = false
     private var mirrorFile: java.io.File? = null
     private var mirrorRevision = 0L
 
@@ -461,28 +463,68 @@ class ColorOsAdapter(
         return if (mirror != null) mirror to "mirror" else null
     }
 
-    /** Queries the app for the live settings in the background and applies them. */
+    /**
+     * Queries the app for the live settings in the background and applies them.
+     *
+     * The provider can only answer while the app process is alive. When it is dead or frozen
+     * (ColorOS runs `freezer_cutoff_adj=900`, so a cached app sits in
+     * `ApplicationThreadDeferred`), the AMS lookup returns an empty holder and
+     * `ContentResolver` reports the misleading `Unknown authority`; nothing is actually broken
+     * and the mirror file is authoritative in that state.
+     *
+     * So an unreachable provider is treated as an expected condition: reported once at INFO
+     * (DEBUG afterwards) and retried only while the bridge has never worked in this process —
+     * after the first success the only trigger is the app's push refresh.
+     */
     private fun fetchProviderConfig() {
         val ctx = context ?: return
         io.execute {
+            var failure: Throwable? = null
             val bundle = runCatching {
                 ctx.contentResolver.call(
                     Uri.parse("content://${IndicatorConfig.PACKAGE}.config"), "config", null, null)
-            }.onFailure { log(Log.INFO, "TopHalo", "provider call failed: ${it.message}") }.getOrNull()
+            }.onFailure { failure = it }.getOrNull()
+            if (bundle == null) {
+                // Two shapes of the same situation: a thrown IllegalArgumentException when AMS
+                // cannot resolve the provider at all, and a plain null when the provider holder
+                // exists but is still coming up. Both mean "app not running yet".
+                val detail = failure?.let { "${it.javaClass.simpleName}/${it.message}" }
+                    ?: "provider not ready"
+                // One INFO line per episode (a new episode starts after a successful sync or a
+                // process restart); every follow-up attempt stays at DEBUG.
+                if (!providerEverReached && providerAttempts == 1) {
+                    log(Log.INFO, "TopHalo", "app not running; using mirror for settings ($detail)")
+                } else {
+                    log(Log.DEBUG, "TopHalo", "settings bridge idle; keeping mirror ($detail)")
+                }
+                main.post { scheduleProviderRetryIfNeverReached() }
+                return@execute
+            }
+            // Only worth a second cross-process hop once the first one answered.
             val rev = runCatching {
                 ctx.contentResolver.call(
                     Uri.parse("content://${IndicatorConfig.PACKAGE}.config"), "revision", null, null)
                     ?.getLong("revision") ?: 0L
             }.getOrDefault(0L)
             main.post {
-                if (bundle != null) {
-                    providerRetries = 0
-                    applyConfig(IndicatorConfig.fromBundle(bundle), "provider", rev)
-                } else {
-                    scheduleProviderRetry()
-                }
+                providerEverReached = true
+                providerAttempts = 0
+                applyConfig(IndicatorConfig.fromBundle(bundle), "provider", rev)
             }
         }
+    }
+
+    /**
+     * Bounded retry for the cold-boot case only: SystemUI starts before the app, so the first
+     * calls cannot succeed. Once the bridge has answered even once, polling stops for good —
+     * later changes arrive as the app's REFRESH broadcast.
+     */
+    private fun scheduleProviderRetryIfNeverReached() {
+        if (providerEverReached) return
+        if (providerAttempts >= MAX_PROVIDER_ATTEMPTS) return
+        val delay = if (providerAttempts == 0) 5_000L else 30_000L
+        providerAttempts++
+        main.postDelayed({ fetchProviderConfig() }, delay)
     }
 
     /** Stores the settings and refreshes the mounted indicators. */
@@ -554,23 +596,6 @@ class ColorOsAdapter(
         mirrorRevision = values["revision"]?.removePrefix("l:")?.toLongOrNull() ?: 0L
         IndicatorConfig.fromBundle(bundle)
     }.getOrNull()
-
-    /**
-     * Re-tries the provider bridge while it is still unreachable (typically right after a
-     * reboot, when the app has not been started yet) and applies the settings as soon as the
-     * live values arrive.
-     */
-    private fun scheduleProviderRetry() {
-        if (providerRetries >= 4) return
-        val delay = when (providerRetries) {
-            0 -> 5_000L
-            1 -> 15_000L
-            2 -> 45_000L
-            else -> 120_000L
-        }
-        providerRetries++
-        main.postDelayed({ fetchProviderConfig() }, delay)
-    }
 
     // ------------------------------------------------------------------ state
 
@@ -787,6 +812,9 @@ class ColorOsAdapter(
         }
         log(Log.INFO, "TopHalo", "$text; revision=$revision; hosts=${sessions.size}")
         main.post {
+            // While the app is known to be unreachable this call can only fail, and it would
+            // repeat on every state change. Skip it unless a probe answer is actually pending.
+            if (diagnosticsUnreachable && probeToken.isNullOrBlank()) return@post
             runCatching {
                 ctx.contentResolver.call(
                     Uri.parse("content://${IndicatorConfig.PACKAGE}.diagnostics"), "report", null,
@@ -795,10 +823,18 @@ class ColorOsAdapter(
                         putLong("revision", revision)
                         if (!probeToken.isNullOrBlank()) putString(IndicatorConfig.PROBE_TOKEN, probeToken)
                     })
+            }.onSuccess {
+                diagnosticsUnreachable = false
             }.onFailure {
                 // A swallowed failure here leaves the settings screen showing a stale
-                // receipt, so the reason has to reach the log.
-                log(Log.INFO, "TopHalo", "report failed: $it")
+                // receipt, so the reason has to reach the log — once, then at DEBUG.
+                val detail = "${it.javaClass.simpleName}/${it.message}"
+                if (diagnosticsUnreachable) {
+                    log(Log.DEBUG, "TopHalo", "status receipt still unreachable ($detail)")
+                } else {
+                    diagnosticsUnreachable = true
+                    log(Log.INFO, "TopHalo", "app not running; status receipt paused ($detail)")
+                }
             }
         }
     }
@@ -831,6 +867,12 @@ class ColorOsAdapter(
     }
 
     companion object {
+        /**
+         * Cold-boot budget for the provider bridge: SystemUI starts before the app, so the
+         * first lookups cannot succeed. Not used again once the bridge has answered.
+         */
+        const val MAX_PROVIDER_ATTEMPTS = 3
+
         const val BATTERY = "com.oplus.systemui.statusbar.pipeline.battery.ui.view.StatBatteryMeterView"
         const val ICONS = "com.android.systemui.statusbar.phone.StatusIconContainer"
         const val KEYGUARD_STATUS_BAR = "com.android.systemui.statusbar.phone.KeyguardStatusBarView"
