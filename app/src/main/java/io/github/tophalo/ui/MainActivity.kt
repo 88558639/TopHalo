@@ -368,6 +368,9 @@ class MainActivity : Activity() {
 
     /** 最近 10 次更新日志。 */
     private val CHANGELOG = """
+        2026.12.05am02
+        更新弹窗不再显示说明末尾的 SHA-256 校验值（那是给下载核对用的）
+
         2026.12.05am01
         启动时静默检查更新：只在后台查询，不再弹窗；手动点「检查更新」才显示结果和下载入口
 
@@ -838,10 +841,14 @@ class MainActivity : Activity() {
     }
 
     /** Lightly flattens GitHub's markdown release notes into plain text. */
+    /** Release notes end with a "SHA-256：`…`" line; that is for verification, not for the dialog. */
+    private val shaFingerprintLine = Regex("(?i).*sha-?256.*[0-9a-f]{32,}.*")
+
     private fun plainNotes(md: String): String =
         md.lines()
             .map { it.replace(Regex("^#{1,6}\\s*"), "").replace(Regex("^[-*]\\s*"), "• ") }
             .filter { it.isNotBlank() }
+            .filterNot { shaFingerprintLine.containsMatchIn(it) }
             .joinToString("\n")
 
     // ------------------------------------------------------------------ small helpers
