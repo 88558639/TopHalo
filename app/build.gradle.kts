@@ -11,7 +11,7 @@ android {
         minSdk = 34
         targetSdk = 36
         versionCode = 2026120501
-        versionName = "2026.12.05pm01"
+        versionName = "2026.12.05am01"
     }
     signingConfigs {
         create("tophalo") {
