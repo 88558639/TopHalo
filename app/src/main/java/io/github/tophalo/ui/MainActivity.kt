@@ -368,6 +368,9 @@ class MainActivity : Activity() {
 
     /** 最近 10 次更新日志。 */
     private val CHANGELOG = """
+        2026.12.05pm01
+        启动时静默检查更新：只在后台查询，不再弹窗；手动点「检查更新」才显示结果和下载入口
+
         2026.11.29pm04
         设置同步：App 未运行（被杀/被系统冻结）时不再每 15–120 秒打一条误导性的 provider 报错，改为首次提示一次并回退到镜像配置
         设置同步：拿到过一次实时配置后不再轮询，后续改动只走 App 主动推送的刷新广播
@@ -691,8 +694,11 @@ class MainActivity : Activity() {
                 checking = false
                 if (manual) setCheckingUi(false)
                 if (isDestroyed) return@post
+                // Automatic launch checks stay completely silent: only the manual button may
+                // open the update dialog or show a toast.
+                if (!manual) return@post
                 if (info != null) showUpdateDialog(info)
-                else if (manual) Toast.makeText(this@MainActivity, "已是最新版本", Toast.LENGTH_SHORT).show()
+                else Toast.makeText(this@MainActivity, "已是最新版本", Toast.LENGTH_SHORT).show()
             }
         }
     }
