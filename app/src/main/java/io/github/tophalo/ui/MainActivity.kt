@@ -368,9 +368,6 @@ class MainActivity : Activity() {
 
     /** 最近 10 次更新日志。 */
     private val CHANGELOG = """
-        2026.12.05am03
-        更新日志改成了更直白的写法
-
         2026.12.05am02
         更新弹窗内容不再显示 SHA-256
 
