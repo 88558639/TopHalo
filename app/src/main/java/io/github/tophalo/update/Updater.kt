@@ -11,10 +11,6 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 
 /**
  * In-app update.
@@ -59,7 +55,11 @@ object Updater {
      * A network / parse failure also returns null (and records [lastError]).
      */
     fun check(context: Context): UpdateInfo? {
-        val latest = fetchLatest() ?: return null
+        val latest = fetchLatest()
+        if (latest == null) {
+            Log.i(TAG, "update check failed: $lastError")
+            return null
+        }
         val installed = installedVersion(context)
         val newer = versionKey(latest.version) > versionKey(installed)
         Log.i(TAG, "update check: installed=$installed latest=${latest.version} newer=$newer")
@@ -233,21 +233,6 @@ object Updater {
         val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
             .setData(Uri.parse("package:${context.packageName}"))
         context.startActivity(intent)
-    }
-
-    /** Auto-check is limited to once per half-day: one in the morning, one in the afternoon. */
-    fun shouldAutoCheck(context: Context): Boolean {
-        val prefs = context.getSharedPreferences("update", Context.MODE_PRIVATE)
-        val today = SimpleDateFormat("yyyyMMdd", Locale.ROOT).format(Date())
-        val slot = if (Calendar.getInstance().get(Calendar.HOUR_OF_DAY) < 12) "am" else "pm"
-        return prefs.getString("date", "") != today || prefs.getString("slot", "") != slot
-    }
-
-    fun markAutoChecked(context: Context) {
-        val prefs = context.getSharedPreferences("update", Context.MODE_PRIVATE)
-        val today = SimpleDateFormat("yyyyMMdd", Locale.ROOT).format(Date())
-        val slot = if (Calendar.getInstance().get(Calendar.HOUR_OF_DAY) < 12) "am" else "pm"
-        prefs.edit().putString("date", today).putString("slot", slot).apply()
     }
 
     private fun installedVersion(context: Context): String = try {

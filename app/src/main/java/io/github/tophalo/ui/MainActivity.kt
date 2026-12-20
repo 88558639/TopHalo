@@ -368,6 +368,9 @@ class MainActivity : Activity() {
 
     /** 最近 10 次更新日志。 */
     private val CHANGELOG = """
+        2026.12.20am01
+        每次打开都在后台静默检查一次更新，不弹窗
+
         2026.12.05am02
         更新弹窗内容不再显示 SHA-256
 
@@ -674,9 +677,9 @@ class MainActivity : Activity() {
     }
 
     /** One auto-check per half-day (am / pm); the manual button skips the gate. */
+    /** Silent check on every foreground entry; only the manual button shows any UI. */
     private fun maybeAutoCheckUpdate() {
-        if (checking || !Updater.shouldAutoCheck(this)) return
-        Updater.markAutoChecked(this)
+        if (checking) return
         runCheck(manual = false)
     }
 
